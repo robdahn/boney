@@ -492,9 +492,13 @@ function printVolumes(Po,Vo,Ym,Yc,Ybonemarrow,St,job,out,popts)
       V0.pinfo  = repmat([1;0],1,size(Ym,3));
     elseif job.opts.bmethod == 0 % normalized SPM bone segmentation 
       colormap gray; 
-      V0       = out.spm8.image;
-      Vc4      = spm_vol(spm_file(out.spm8.image.fname,'prefix','c4'));
-      Vc4.mat  = out.spm8.Affine  * Vc4.mat; 
+      % use the loaded images as the SPM input image could be a removed
+      % temporary file (e.g. of .nii.gz input)
+      V0       = Vo; V0.dat(:,:,:) = single(Ym); V0.dt(1) = 16;
+      V0.pinfo = repmat([1;0],1,size(Ym,3));
+      Vc4      = Vo; Vc4.dat(:,:,:) = single(Yc{4}); Vc4.dt(1) = 16;
+      Vc4.pinfo = repmat([1;0],1,size(Yc{4},3));
+      Vc4.mat  = out.spm8.Affine  * Vc4.mat;
     else
       colormap( [[0 0.02 0.07]; repmat([0.05 0.15 .35],round(59/(popts.crange+2)),1); ...
         repmat([ 0 .3 .6],round(59/(popts.crange+2)),1); jet(59 - 2*round(59/(popts.crange+2)))]);

@@ -1,4 +1,4 @@
-function [ctpm, sel] = boney_segment_selectTPM(Pimg, verb)
+function [ctpm, sel] = boney_segment_selectTPM(Pimg, verb, affstart)
 %boney_segment_selectTPM. Automatic selection of the TPM for SPM.
 % The standard SPM TPM is not optimal for children (very thin skull, small
 % head) and the elderly (thicker and fatty skull, larger head), as the head
@@ -9,10 +9,14 @@ function [ctpm, sel] = boney_segment_selectTPM(Pimg, verb)
 % used. Both are combined into an age-like parameter that is only used for
 % the selection (and printed for humans) but that is not a measure.
 %
-%  [ctpm, sel] = boney_segment_selectTPM(Pimg, verb)
+%  [ctpm, sel] = boney_segment_selectTPM(Pimg, verb, affstart)
 %
 %  Pimg       .. image filename (not zipped)
 %  verb       .. print selection (default 0)
+%  affstart   .. start of the affine registration (see opts.spm.affstart
+%                 of boney_segment): 'com' - head centre of mass and 'mni'
+%                 pre-registration of the exp-scaled image (default), 
+%                 'spm' - header origin or centre of the field of view
 %  ctpm       .. selected TPM (1-SPM TPM, 2-children TPM, 3-BlaiottaTPM)
 %  sel        .. structure with selection details
 %   .Ptpm     .. tested TPMs
@@ -39,6 +43,7 @@ function [ctpm, sel] = boney_segment_selectTPM(Pimg, verb)
 % _________________________________________________________________________
 
   if ~exist('verb','var'), verb = 0; end
+  if ~exist('affstart','var') || isempty(affstart), affstart = 'com'; end
   stime = clock;
 
   % thresholds of the selection (boney development set, 66 scans):
@@ -58,13 +63,18 @@ function [ctpm, sel] = boney_segment_selectTPM(Pimg, verb)
   sel.Ptpm = sel.Ptpm(1:3); % the optional 4th TPM is not part of the selection
   V        = spm_vol(Pimg);
 
-  % initial affine registration with the SPM TPM by the header origin or
-  % the center of the field of view (see spm_preproc_run)
+  % initial affine registration with the SPM TPM as for the segmentation
   tpm      = spm_load_priors8(sel.Ptpm{1});
-  V1       = V; M = V1.mat; c = (V1.dim+1)/2; V1.mat(1:3,4) = -M(1:3,1:3)*c(:);
-  evalc('[A1,ll1] = spm_maff8(V1,8,16,tpm,[],''subj'');'); A1 = A1*(V1.mat/M);
-  evalc('[A2,ll2] = spm_maff8(V ,8,16,tpm,[],''subj'');');
-  if ll1 > ll2, Ainit = A1; else, Ainit = A2; end
+  if strcmp(affstart,'com')
+    % head centre of mass and 'mni' pre-registration of the exp-scaled image
+    Ainit  = boney_segment_preprocessing('comaffine',Pimg,tpm);
+  else
+    % header origin or centre of the field of view (see spm_preproc_run)
+    V1     = V; M = V1.mat; c = (V1.dim+1)/2; V1.mat(1:3,4) = -M(1:3,1:3)*c(:);
+    evalc('[A1,ll1] = spm_maff8(V1,8,16,tpm,[],''subj'');'); A1 = A1*(V1.mat/M);
+    evalc('[A2,ll2] = spm_maff8(V ,8,16,tpm,[],''subj'');');
+    if ll1 > ll2, Ainit = A1; else, Ainit = A2; end
+  end
 
   % fast affine registration of all TPMs
   sel.ll = nan(1,numel(sel.Ptpm)); A = cell(1,numel(sel.Ptpm));

@@ -1,11 +1,15 @@
-function Pout = boney_segment_cleanup(Pout,out,job,i,ppcreated)
+function Pout = boney_segment_cleanup(Pout,out,job,i,created)
 %boney_segment_cleanup. Update Pout structure and clean up files  
 %
-%  Pout = boney_segment_cleanup(Pout,out,job,i,ppcreated)
+%  Pout = boney_segment_cleanup(Pout,out,job,i,created)
 %
-%  ppcreated .. the SPM/CAT preprocessing files were created by boney in 
-%               this run and can be removed (files given by the user or 
-%               from previous runs are never removed)
+%  created .. files created by boney in this run (files given by the user 
+%             or from previous runs are never removed or compressed)
+%   .seg  .. the SPM/CAT preprocessing files were created and can be 
+%            removed (writeseg==0) or compressed (writeseg==1 & gzip)
+%   .bc   .. only the bias corrected image was created (see checkPP)
+%   .t0   .. start time of the subject processing (datenum) to compress
+%            the boney volumes written in this run (inf - loaded result)
 % _________________________________________________________________________
 %
 % Robert Dahnke & Polona Kalc
@@ -19,23 +23,32 @@ function Pout = boney_segment_cleanup(Pout,out,job,i,ppcreated)
   Pout.xml{i}            = out(i).P.xml;
   Pout.reports{i}        = out(i).P.report; 
 
-  if ~exist('ppcreated','var'), ppcreated = false; end
-  if job.output.writeseg == 1 || ~ppcreated
+  if ~exist('created','var'), created = struct(); end
+  if ~isfield(created,'seg'), created.seg = false; end
+  if ~isfield(created,'bc'),  created.bc  = false; end
+  if ~isfield(created,'t0'),  created.t0  = inf;   end
+  if ~isfield(job.output,'gzip'), job.output.gzip = 0; end
+  isSPM = job.opts.pmethod ~= 2 && ~out(i).CTseg; % only compress SPM files
+
+  if job.output.writeseg == 1 || ~created.seg
+    % compress new SPM segments and bias corrected image
+    if job.output.gzip && isSPM
+      if created.seg
+        boney_segment_gzip('gzip',out(i).P.cls);
+      end
+      if created.seg || created.bc
+        boney_segment_gzip('gzip',out(i).P.bc);
+      end
+    end
     for ci = 1:numel(out(i).P.cls) % 6 classes for BlaiottaTPM
-      Pout.cls{ci}{i}    = out(i).P.cls{ci};
+      Pout.cls{ci}{i}    = boney_segment_gzip('file',out(i).P.cls{ci});
     end
   else 
     % delete preprocessing segments (in case of writeseg == 2 they are 
-    % stored in the boneyPPmat file)
-    for ci = 1:numel(out(i).P.cls) % 6 classes for BlaiottaTPM
-      if exist( out(i).P.cls{ci} , 'file')
-        delete( out(i).P.cls{ci} );
-      end
-    end
+    % stored in the boneyPPmat file) also older compressed versions
+    boney_segment_gzip('delete',out(i).P.cls); % 6 classes for BlaiottaTPM
     % delete bias corrected
-    if exist( out(i).P.bc , 'file')
-      delete( out(i).P.bc );
-    end
+    boney_segment_gzip('delete',out(i).P.bc);
     % delete SPM mat
     if exist( out(i).P.seg8 , 'file') && strcmp(out(i).P.seg8(end-3:end),'.mat')
       delete( out(i).P.seg8 );
@@ -45,11 +58,17 @@ function Pout = boney_segment_cleanup(Pout,out,job,i,ppcreated)
 
   % boney volume files
   % (writevol: 1-native, 2-affine, 3-warped, 4-affine+warped, 5-all)
+  if job.output.writevol && job.output.gzip && ~isinf(created.t0)
+    boney_segment_gzip('gzipnew',out(i).P.mripath,out(i).P.orgff,created.t0);
+  end
+  % (the filenames are missing in loaded results processed without writevol)
   if any(job.output.writevol == [1 5])
-    Pout.bone{i}         = out(i).P.bone;
+    Pout.bone{i} = '';
+    if isfield(out(i).P,'bone'), Pout.bone{i} = boney_segment_gzip('file',out(i).P.bone); end
   end
   if any(job.output.writevol == [2 4 5])
-    Pout.rbone_affine{i} = out(i).P.rbone_affine; 
+    Pout.rbone_affine{i} = '';
+    if isfield(out(i).P,'rbone_affine'), Pout.rbone_affine{i} = boney_segment_gzip('file',out(i).P.rbone_affine); end
   end
 
 

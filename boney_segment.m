@@ -9,7 +9,9 @@ function [Pout,out] = boney_segment(job)
 %   .opts      .. structure of input values
 %    .ctpm     .. TPM: 0-automatic (default), 1-SPM TPM, 2-children TPM,
 %                 3-BlaiottaTPM, 4-optimized TPM7blr (if available)
-%    .pmethod  .. preprocessing method: 1-SPM12, 2-CAT12 [, 3-CTseg]
+%    .pmethod  .. preprocessing method: 1-SPM-boney (SPM12 with boney
+%                 affine start and TPM selection), 2-CAT12, [3-CTseg,]
+%                 4-SPM (original SPM12), 5-SPM-CAT (cat_spm_preproc_run)
 %    .bmethod  .. method used for evaluation (default=2):
 %                  0 - SPM seg8t mat values evaluation (fast)
 %                  1 - volume-based 
@@ -31,12 +33,16 @@ function [Pout,out] = boney_segment(job)
 %    .Patlas   .. atlas for regional measures 
 %    .Pmask    .. mask problematic regions 
 %    .spm      .. SPM preprocessing parameters (tpm, ngaus, biasreg, 
-%                 biasfwhm, samp, mrf, cleanup, warpreg, affreg, fwhm)
+%                 biasfwhm, samp, mrf, cleanup, warpreg, affreg, fwhm,
+%                 affstart: start of the affine registration by the head
+%                 centre of mass 'com' (default) or by SPM 'spm')
 %   .output    .. structure of output values
 %    .report   .. create JPG report file (default=3)
 %    .writevol .. write volume output (default=0)
 %    .writesurf.. write surface data (default=0)
 %    .writeseg .. keep SPM segmentation (default=0)
+%    .gzip     .. compress the NIfTIs created by boney (SPM segmentation
+%                 and bone volumes, default=1)
 %
 %  Pout         .. output files for SPM dependencies 
 %  out          .. output structure
@@ -101,7 +107,7 @@ function [Pout,out] = boney_segment(job)
   %  (the defaults should be equal to those of the GUI in tbx_cfg_boney)
   def.files             = {};       % SPM m-files
   def.opts.verb         = 1;        % display progress (0 - be silent, 1 - one line per subject, 2 - details)
-  def.opts.pmethod      = 1;        % preprocessing method: 1-SPM12, 2-CAT12 [, 3-CTseg]
+  def.opts.pmethod      = 1;        % preprocessing method: 1-SPM-boney, 2-CAT12, [3-CTseg,] 4-SPM, 5-SPM-CAT
   def.opts.bmethod      = 2;        % method: 0 - SPM seg8t eval only, 1 - volume-based, 2 - surface based
   def.opts.ctpm         = 0;        % TPM selector: 0 - automatic selection, 1 - default SPM TPM for adults,
                                     %               2 - children TPM, 3 - BlaiottaTPM, 4 - TPM7blr (if available)
@@ -140,11 +146,28 @@ function [Pout,out] = boney_segment(job)
   def.opts.spm.warpreg  = [0 0.001 0.5 0.05 0.2]; % warping regularisation
   def.opts.spm.affreg   = 'subj';   % affine regularisation
   def.opts.spm.fwhm     = 0;        % smoothness
+  def.opts.spm.catseg   = struct('engine','spm','sanlm',0,'varreg',struct('mode','','par',1), ...
+                                    'redgaus',NaN,'newtol',1,'tol',1e-4);
+                                    % test option (2026-11-04): .engine 'spm' (spm_preproc8) or 'cat' (estimation
+                                    %  by cat_spm_preproc8 with .sanlm (denoised estimation), .varreg (variance
+                                    %  limits), .redgaus (reduction of the Gaussians) and the stop criteria
+                                    %  .newtol/.tol); a struct as default, as cat_io_checkinopt drops fields
+                                    %  with an empty default
+  def.opts.spm.affstart = 'com';    % start of the affine registration: 'com' - head centre of mass (as CAT) and
+                                    %  'mni' pre-registration of the exp-scaled image,
+                                    %  'spm' - SPM default (centre of the field of view or header origin)
+                                    %  (only SPM-boney, pmethod 1)
+  def.opts.spm.refined  = 2;        % processing level of SPM-CAT (pmethod 5, see cat_spm_preproc_run):
+                                    %  0 - original SPM, 1 - CAT, 2 - refined CAT
+  def.opts.spm.denoise  = 0;        % SANLM denoising of the input of SPM-CAT (pmethod 5, see cat_spm_preproc_run)
+  def.opts.spm.redgaus  = 1;        % reduction of the Gaussians of SPM-CAT refined 2 (1 - default, NaN - off; test option)
+  def.opts.spm.warpx    = struct(); % further cat_spm_preproc_run warp settings of SPM-CAT (test option, e.g. struct('bgprior',0))
   def.output.report     = 3;        % write report
   def.output.resdir     = 'BIDS';   % result directory
   def.output.writevol   = 0;        % write volume output
   def.output.writeseg   = 0;        % keep SPM/CAT segmentation (0 - no, 1 - yes, 2 - as mat file)
   def.output.writesurf  = 0;        % write surface data
+  def.output.gzip       = 1;        % compress new NIfTIs (SPM segmentation and bone volumes) as .nii.gz
   def.output.writeCSV   = 1;
   def.output.prefix     = 'boney_';
   job                   = cat_io_checkinopt(job,def);
@@ -196,8 +219,8 @@ function [Pout,out] = boney_segment(job)
     pjob       = job;
     pjob.files = P(rproc);
     pjob.nproc = job.opts.nproc;
-    pjob.boned = boned;  % the global boney settings are not transferred by cat_parallelize
-    cat_parallelize(pjob,mfilename,'files');
+    pjob.boned = boned;  % the global boney settings are not transferred by cat_parallelize2
+    cat_parallelize2(pjob,mfilename,'files',struct('psize',1,'output',0)); % (one file per package, results are reloaded below)
 
     % reload all results (or process failed cases) but use the existing
     % segmentations (just created by the parallel processes)
@@ -266,8 +289,15 @@ function [Pout,out] = boney_segment(job)
     clear vROI sROI Si Stm Ye Vo Yo Ym Yc Ya Ymsk Ybonemarrow tismri Affine seg8t tis;
 
 
+    Ptmp = {}; 
     if rproc(i)
      try
+      % temporarily uncompress segments that only exist as .nii.gz
+      % (removed after processing, the .nii.gz are kept)
+      if ~out(i).CTseg
+        Ptmp = boney_segment_gzip('gunzip',[{out(i).P.bc}, out(i).P.cls]);
+      end
+
       % == GET SPM DATA ==
       %  - get and evaluate the original SPM preprocessing structure (seg8t)
       %    extract further values (tis) and voxel size
@@ -513,6 +543,9 @@ function [Pout,out] = boney_segment(job)
       cat_io_xml(out(i).P.xml, struct('P',out(i).P,'CTseg',out(i).CTseg,'error',out(i).error,'date',out(i).date)); 
       rerunstr = 'failed';
      end
+     for ti = 1:numel(Ptmp)
+       if exist(Ptmp{ti},'file'), delete(Ptmp{ti}); end
+     end
 
     else
     % == load previous result, reprocess in case of error ==
@@ -535,8 +568,10 @@ function [Pout,out] = boney_segment(job)
 
 
     % == prepare output and cleanup files ==
-    % (the segmentation is only removed if it was created here) 
-    Pout = boney_segment_cleanup(Pout,out,job,i,pproc(i) && rproc(i));
+    % (the segmentation is only removed or compressed if it was created here) 
+    created = struct('seg',pproc(i) && rproc(i),'bc',pp.bconly(i) && rproc(i),'t0',inf);
+    if rproc(i), created.t0 = datenum(stime2); end
+    Pout = boney_segment_cleanup(Pout,out,job,i,created);
 
 
     % == print command line report ==

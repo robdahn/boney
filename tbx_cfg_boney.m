@@ -59,7 +59,7 @@ function boney = tbx_cfg_boney
   files.name          = 'Images';
   files.help          = {'Select images that should be processed or select the bias-corrected processed images "m*.nii".'};
   files.filter        = ''; % not images as we want to get niftis.gz too
-  files.filter        = {'image','.*\.(nii.gz)$'};
+  files.filter        = {'.*\.(nii.gz)$'}; % 'image',
   files.num           = [1 Inf];
    
   verb                = cfg_menu;
@@ -102,11 +102,14 @@ function segment = boney_cfg_segment(files,nproc,expertgui,verb)
   pmethod               = cfg_menu;
   pmethod.tag           = 'pmethod';
   pmethod.name          = 'Preprocessing method';
-  pmethod.labels        = {'SPM','CAT'}; % ###### add CTseg later in case the toolbox is installed.  
-  pmethod.values        = {1,2};
+  % RD20261109: SPM (4) and SPM-CAT (5) for the comparison with SPM-boney (1, the former SPM)
+  pmethod.labels        = {'SPM','SPM-boney','CAT','SPM-CAT'}; % ###### add CTseg later in case the toolbox is installed.
+  pmethod.values        = {4,1,2,5};
   pmethod.val           = {1};
-  pmethod.help          = {['Preprocessing method to segment different tissue classes in the given image. ' ... 
-    'For SPM, the bias-corrected input "m*.nii" is used (intensity normalized for BG-WM), '...
+  pmethod.help          = {['Preprocessing method to segment different tissue classes in the given image: ' ...
+    'SPM (original SPM segmentation), SPM-boney (SPM with a robust start of the affine registration and an automatic TPM selection), ' ...
+    'CAT (CAT12 segmentation), and SPM-CAT (SPM segmentation with the refinements of CAT). ' ...
+    'For the SPM methods, the bias-corrected input "m*.nii" is used (intensity normalized for BG-WM), '...
     'whereas for CAT12 the "m*.nii" is a denoised, bias-corrected, and step-wise intensity normalized image (with BG=0,CSF=1/3,GM=2/3,WM=1).' ...
     ' Therefore, the intensity-based values are not comparable, whereas the thickness-based values should be similar.'];''};
 
@@ -283,9 +286,10 @@ function segment = boney_cfg_segment(files,nproc,expertgui,verb)
   ctpm                  = cfg_menu;
   ctpm.tag              = 'ctpm';
   ctpm.name             = 'TPM';
-  ctpm.labels           = {'Automatic','Adults (SPM TPM)','Children (CAT TPM_Age11.5)','BlaiottaTPM'}; % some additional small-child template would be nice 
+  ctpm.labels           = {'Automatic (only SPM-boney processing)','Adults (SPM TPM)','Children (CAT TPM_Age11.5)','BlaiottaTPM'}; % some additional small-child template would be nice 
   ctpm.values           = {0,1,2,3};
   ctpm.val              = {0};
+  ctpm.hidden           = expertgui<1;
   ctpm.help             = {
     'Select TPM (Tissue Probility Map) for preprocessing. ';
     '';
@@ -417,11 +421,20 @@ function segment = boney_cfg_segment(files,nproc,expertgui,verb)
   writesurf.help        = {'Write (individual) bone surfaces used for extraction (if processed) into a "surf" subdirectory.';
                            'These surfaces cannot be compared directly as the vertices are not aligned.'};
 
+  gzipnii               = cfg_menu;
+  gzipnii.tag           = 'gzip';
+  gzipnii.name          = 'Compress NIfTIs';
+  gzipnii.labels        = {'No','Yes'};
+  gzipnii.values        = {0,1};
+  gzipnii.val           = {1};
+  gzipnii.help          = {['Compress the NIfTIs created by boney (kept SPM segmentation and bone volumes) as .nii.gz. ' ...
+    'Existing files are not changed.'];''};
+
   % output parameter structure
   output                = cfg_exbranch;
   output.tag            = 'output';
   output.name           = 'Output';
-  output.val            = { resdir , report , writeseg, writevol , writesurf }; 
+  output.val            = { resdir , report , writeseg, writevol , writesurf , gzipnii }; 
   output.help           = {'Specify output parameters. The main results are written as XML/MAT file into a "report" subdirectory.' ''};
 
 

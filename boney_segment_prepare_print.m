@@ -115,7 +115,7 @@ function [Theader,Tline,Tavg, Cheader, MA, matm, mmatm] = ...
     fprintf('\nBone Preprocessing Parameters:\n');
     if job.opts.verb 
       verbosestr = {'No','Yes','Yes - Details'};
-      pmethodstr = {'previous','SPM','CAT','CTseg'};
+      pmethodstr = {'previous','SPM-boney','CAT','CTseg','SPM','SPM-CAT'};
       tmpstr     = {'automatic','Adult TPM','Children TPM','BlaiottaTPM','TPM7blr'};
       bmethodstr = {'SPMmat8','Volume-based','Surface-based'};
       prerunstr  = {'No - ask/warn if SPM parameters differ','Yes - always','No - use existing','No - rerun if SPM parameters differ'};

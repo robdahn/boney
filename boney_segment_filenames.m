@@ -39,7 +39,7 @@ function [out,fmethod,pmethod,P] = boney_segment_filenames(P,job)
     if contains(ff,'_CTseg') && numel(ff)>2 && any(strcmp(ff(1:2),{'c0','ss'}))
       ftype(pi) = 3; prefix{pi} = ff(1:2); 
     elseif numel(ff)>1 && ff(1)=='m' && ( exist(fullfile(pp,[ff(2:end) '_seg8.mat']),'file') || ...
-        exist(fullfile(pp,['c1' ff(2:end) '.nii']),'file') )
+        boney_segment_gzip('exist',fullfile(pp,['c1' ff(2:end) '.nii'])) )
       ftype(pi) = 1; prefix{pi} = 'm'; 
     elseif numel(ff)>2 && ~isempty(regexp(ff,'^c[1-6]','once')) && exist(fullfile(pp,[ff(3:end) '_seg8.mat']),'file')
       ftype(pi) = 1; prefix{pi} = ff(1:2); 
@@ -155,11 +155,11 @@ function [out,fmethod,pmethod,P] = boney_segment_filenames(P,job)
     if job.opts.pmethod == 2 
       cat_io_cprintf('warn','SPM-preprocessing results are selected although CAT is chosen for processing > Use SPM!\n')
     end
-    job.opts.pmethod = 1; 
+    if ~any(job.opts.pmethod == [1 4 5]), job.opts.pmethod = 1; end % keep the selected SPM method
     for si = 1:numel(P)
       [pp,ff] = spm_fileparts(P{si}); ff = regexprep(ff,'\.nii$','');
       orgff   = ff(numel(prefix{si})+1:end);
-      if ~exist( fullfile(pp, sprintf('m%s.nii',orgff)),'file')
+      if ~boney_segment_gzip('exist', fullfile(pp, sprintf('m%s.nii',orgff)))
         cat_io_cprintf('err',sprintf('  Oops, miss SPM m-file of subject %d.\n',si))
         deleteP(si) = true; continue
       end
@@ -168,7 +168,7 @@ function [out,fmethod,pmethod,P] = boney_segment_filenames(P,job)
         deleteP(si) = true; continue
       end
       for ci = 1:5
-        if ~exist( fullfile(pp, sprintf('c%i%s.nii', ci, orgff)),'file')
+        if ~boney_segment_gzip('exist', fullfile(pp, sprintf('c%i%s.nii', ci, orgff)))
           cat_io_cprintf('err',sprintf('  Oops, miss SPM-c%d segmentation file of subject %d.\n', ci,si))
           deleteP(si) = true; break
         end
@@ -202,7 +202,7 @@ function [out,fmethod,pmethod,P] = boney_segment_filenames(P,job)
     
     % get original file name based on the type of intput segmentation
     [pp,ff,ee] = spm_fileparts(P{pi}); 
-    if strcmp(ee,'.gz') % the derived files are not zipped
+    if strcmp(ee,'.gz') % the derived files are defined as .nii (see boney_segment_gzip)
       ff = regexprep(ff,'\.nii$',''); ee = '.nii'; 
     end
     if fmethod == 0 
@@ -248,7 +248,7 @@ function [out,fmethod,pmethod,P] = boney_segment_filenames(P,job)
       out(pi).P.orgff  = ff;
       out(pi).P.ee     = ee; 
       out(pi).P.ppff   = ['m' ff];
-      if job.opts.pmethod == 1
+      if job.opts.pmethod ~= 2 % SPM methods (1, 4, 5)
         ffx = 'c'; 
         out(pi).P.seg8   = fullfile(pp,sprintf('%s_seg8.mat',out(pi).P.orgff));
         out(pi).P.bc     = fullfile( pp , sprintf('%s%s%s','m',ff,ee) ); 
@@ -294,7 +294,7 @@ function [out,fmethod,pmethod,P] = boney_segment_filenames(P,job)
     
     
     %% boney preprocessing mat file for faster reprocessing
-    PP = {'SPM12','CAT12','CTseg'}; 
+    PP = {'SPM12','CAT12','CTseg','SPM','SPMCAT'}; 
     out(pi).P.boneyPPmat  = fullfile(out(pi).P.mripath, ['boney' PP{job.opts.pmethod} 'PPmat_' out(pi).P.orgff '.mat']); 
     
     % create dirs if required
