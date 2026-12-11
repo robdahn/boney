@@ -28,6 +28,8 @@ Open the bone processing batch:
 
 and select the structural images that should be processed (currently supported are only T1-weighted images *without* fat suppression). Adapt relevant parameters (see paragraph Parameters and SPM batch help) and start the processing. Voilà! 
 
+CT images (e.g., for validation) can be processed with the preprocessing method *CTseg* that requires the [CTseg toolbox](https://github.com/WCHN/CTseg) in `spm/toolbox/CTseg` (its atlas is downloaded on first use). CTseg writes the native tissue classes `c0[1-6]_<name>_CTseg.nii` and its model fit `<name>_CTseg.mat` (with the affine registration) next to the CT. Existing CTseg results can also be selected directly (`c01_*_CTseg.nii`).
+
 After the processing has finished, you can use the XML2CSV batch to extract the estimated (bone) values for further analyses.
 
 
@@ -153,7 +155,7 @@ Table of Boney functions with **important** subfunctions and variables ***vars**
 | **1**    | **boney_segment**                 | Main processing function of the ***Bone segmentation*** batch that uses the following subroutines to extract bone and head specific measures. | 
 | 1.1      | boney_segment_filenames           | Setup of filenames depending on the selected input files. |
 | 1.2      | boney_segment_checkPP             | Check existing SPM/CAT segmentations and compare their SPM parameters with the current setting (ask/warn if they differ). |
-| 1.2.1    | **boney_segment_preprocessing**   | Call of SPM or CAT to prepare the MRI images and tissue segments (with automatic TPM selection by ***boney_segment_selectTPM***). |
+| 1.2.1    | **boney_segment_preprocessing**   | Call of SPM or CAT to prepare the MRI images and tissue segments (with automatic TPM selection by ***boney_segment_selectTPM***), or of CTseg for CT images. |
 | 1.3      | boney_segment_prepare_print       | Prepare command-line output. | 
 | 1.4      | **boney_segment_get_segmat**      | Get SPM and CAT presprocessing structures (***seg8t*** and ***tis*** values) |
 | 1.5.A1   | boney_segment_loadMRI             | Load the images and limit the resolution. |

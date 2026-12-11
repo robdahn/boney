@@ -215,9 +215,8 @@ function [Ybonepp, Ybonethick, Ybonemarrow, Yheadthick, vROI, bnorm] = ...
     
     %% see also boney_segment_get_seg8mat
     if ~exist('trans','var') || isempty(trans)
-      tdim = seg8t.tpm(1).dim; 
+      [tdim,M1] = boney_segment_preprocessing('tpmspace'); % output space of the first TPM
       M0   = seg8t.image.mat;          
-      M1   = seg8t.tpm(1).mat;
   
       % affine and rigid parameters for registration 
       % if the rigid output is incorrect, but the affine is good, then the Yy caused the problem (and probably another call of this function) 

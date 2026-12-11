@@ -59,7 +59,7 @@ function boney = tbx_cfg_boney
   files.name          = 'Images';
   files.help          = {'Select images that should be processed or select the bias-corrected processed images "m*.nii".'};
   files.filter        = ''; % not images as we want to get niftis.gz too
-  files.filter        = {'.*\.(nii.gz)$'}; % 'image',
+  files.filter        = {'.*\.(nii.gz)$','.*\.(nii)$'}; % 'image',
   files.num           = [1 Inf];
    
   verb                = cfg_menu;
@@ -102,16 +102,23 @@ function segment = boney_cfg_segment(files,nproc,expertgui,verb)
   pmethod               = cfg_menu;
   pmethod.tag           = 'pmethod';
   pmethod.name          = 'Preprocessing method';
-  % RD20261109: SPM (4) and SPM-CAT (5) for the comparison with SPM-boney (1, the former SPM)
-  pmethod.labels        = {'SPM','SPM-boney','CAT','SPM-CAT'}; % ###### add CTseg later in case the toolbox is installed.
+  % RD20261109: SPM (4) and CAT-SPM (5) for the comparison with SPM-boney (1, the former SPM)
+  pmethod.labels        = {'SPM','SPM-boney','CAT','CAT-SPM'};
   pmethod.values        = {4,1,2,5};
+  % RD20261211: CTseg (3) for CT images only if the CTseg toolbox is installed
+  if exist(fullfile(spm('dir'),'toolbox','CTseg','spm_CTseg.m'),'file')
+    pmethod.labels      = [pmethod.labels, {'CTseg (CT)'}];
+    pmethod.values      = [pmethod.values, {3}];
+  end
   pmethod.val           = {1};
   pmethod.help          = {['Preprocessing method to segment different tissue classes in the given image: ' ...
     'SPM (original SPM segmentation), SPM-boney (SPM with a robust start of the affine registration and an automatic TPM selection), ' ...
-    'CAT (CAT12 segmentation), and SPM-CAT (SPM segmentation with the refinements of CAT). ' ...
+    'CAT (CAT12 segmentation), and CAT-SPM (SPM segmentation with the refinements of CAT). ' ...
     'For the SPM methods, the bias-corrected input "m*.nii" is used (intensity normalized for BG-WM), '...
     'whereas for CAT12 the "m*.nii" is a denoised, bias-corrected, and step-wise intensity normalized image (with BG=0,CSF=1/3,GM=2/3,WM=1).' ...
-    ' Therefore, the intensity-based values are not comparable, whereas the thickness-based values should be similar.'];''};
+    ' Therefore, the intensity-based values are not comparable, whereas the thickness-based values should be similar.'];''; ...
+    ['CTseg (only CT images, if the CTseg toolbox is installed) writes the native classes "c0[1-6]_*_CTseg.nii" and the fit "*_CTseg.mat". ' ...
+    'Existing CTseg results can also be selected directly ("c01_*_CTseg.nii").'];''};
 
   % main method of this toolbox
   bmethod               = cfg_menu;
@@ -289,7 +296,7 @@ function segment = boney_cfg_segment(files,nproc,expertgui,verb)
   ctpm.labels           = {'Automatic (only SPM-boney processing)','Adults (SPM TPM)','Children (CAT TPM_Age11.5)','BlaiottaTPM'}; % some additional small-child template would be nice 
   ctpm.values           = {0,1,2,3};
   ctpm.val              = {0};
-  ctpm.hidden           = expertgui<1;
+  ctpm.hidden           = expertgui<0;
   ctpm.help             = {
     'Select TPM (Tissue Probility Map) for preprocessing. ';
     '';
@@ -308,6 +315,12 @@ function segment = boney_cfg_segment(files,nproc,expertgui,verb)
       ['The optimized 7-class TPM (mni0R1p5_TPM7blr) combines the SPM TPM and the BlaiottaTPM classes in MNI space. ' ...
        'It gave the best bone thickness estimates in adults but failed in young children and is therefore not used by the automatic selection. '];
       ''}];
+  end
+  if exist(Ptpms{5},'file')
+    ctpm.labels{end+1}  = 'Optimized 11-class TPM';
+    ctpm.values{end+1}  = 5;
+    ctpm.help           = [ctpm.help; {
+      ['']}];
   end
 
   % normalization tissue 

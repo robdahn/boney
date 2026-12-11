@@ -43,6 +43,10 @@ function [pp,job,stopit] = boney_segment_checkPP(out,job)
     if job.opts.pmethod == 2
       % CAT: only test if the files exist (the CAT parameters are not comparable)
       pp.proc(i) = ~exist(out(i).P.cls{1},'file') || ~exist(out(i).P.bc,'file') || ~exist(out(i).P.seg8,'file');
+    elseif job.opts.pmethod == 3
+      % CTseg (RD20261211): only test if the files exist (the CTseg defaults
+      % are used, the image is the original CT)
+      pp.proc(i) = ~exist(out(i).P.seg8,'file') || ~all(boney_segment_gzip('exist',out(i).P.cls));
     else
       % SPM: test files and parameters
       % (the segments can be compressed, see boney_segment_gzip)
@@ -114,8 +118,8 @@ function sdiff = compareSPMparameter(Pseg8, job)
 
   sdiff = {};
   try
-    ws = warning('off','MATLAB:load:variableNotFound'); % refined only from cat_spm_preproc8
-    s8 = load(Pseg8,'tpm','lkp','image','Tbias','MT','refined');
+    ws = warning('off','MATLAB:load:variableNotFound'); % CAT only from cat_spm_preproc8
+    s8 = load(Pseg8,'tpm','lkp','image','Tbias','MT','CAT');
     warning(ws);
   catch
     sdiff = {'cannot read seg8.mat'};
@@ -129,7 +133,7 @@ function sdiff = compareSPMparameter(Pseg8, job)
     [~,exptpm] = spm_fileparts(job.opts.spm.tpm); exptpm = {exptpm};
   elseif job.opts.ctpm == 0 && job.opts.pmethod == 1 % automatic selection and fallback, i.e., all TPMs are fine
     exptpm = cellfun(@(f) spm_str_manip(f,'tr'), Ptpms, 'UniformOutput', false);
-  elseif job.opts.ctpm == 0 % SPM and SPM-CAT use the SPM TPM
+  elseif job.opts.ctpm == 0 % SPM and CAT-SPM use the SPM TPM
     exptpm = {spm_str_manip(Ptpms{1},'tr')};
   else
     exptpm = {spm_str_manip(Ptpms{job.opts.ctpm},'tr')};
@@ -139,28 +143,30 @@ function sdiff = compareSPMparameter(Pseg8, job)
   end
 
   % method (RD20261109): cat_spm_preproc8 stores its processing level
-  % (refined), spm_preproc8 not (SPM-boney with the test option
+  % (CAT), spm_preproc8 not (SPM-boney with the test option
   % opts.spm.catseg.engine='cat' is not tested)
-  isref = isfield(s8,'refined') && ~isempty(s8.refined);
+  isref = isfield(s8,'CAT') && ~isempty(s8.CAT);
   if job.opts.pmethod == 5
-    if ~isref || s8.refined ~= job.opts.spm.refined
-      if isref, mstr = sprintf('SPM-CAT refined %d',s8.refined); else, mstr = 'SPM'; end
-      sdiff{end+1} = sprintf('method %s (not SPM-CAT refined %d)',mstr,job.opts.spm.refined);
+    if ~isref || s8.CAT ~= job.opts.spm.CAT
+      if isref, mstr = sprintf('CAT-SPM level %d',s8.CAT); else, mstr = 'SPM'; end
+      sdiff{end+1} = sprintf('method %s (not CAT-SPM level %d)',mstr,job.opts.spm.CAT);
     end
   elseif isref && ~strcmp(job.opts.spm.catseg.engine,'cat')
-    sdiff{end+1} = sprintf('method SPM-CAT refined %d (not SPM)',s8.refined);
+    sdiff{end+1} = sprintf('method CAT-SPM level %d (not SPM)',s8.CAT);
   end
 
-  % Gaussians (SPM-CAT may reduce them, i.e. the setting is the maximum)
+  % Gaussians
   ngaus = histcounts(s8.lkp,0.5:1:max(s8.lkp)+0.5);
   if isempty(job.opts.spm.ngaus)
-    expngaus = boney_segment_preprocessing('ngaus',s8.tpm(1).fname);
+    try
+      expngaus = boney_segment_preprocessing('ngaus',s8.tpm(1).fname);
+    catch
+      expngaus = []; 
+    end
   else
     expngaus = job.opts.spm.ngaus;
   end
-  if numel(ngaus) == numel(expngaus) && isref && all(ngaus <= expngaus) && all(ngaus >= 1)
-    % reduced by cat_spm_preproc8 (redgaus)
-  elseif numel(ngaus) ~= numel(expngaus) || any(ngaus ~= expngaus)
+  if numel(ngaus) ~= numel(expngaus) || any(ngaus ~= expngaus)
     sdiff{end+1} = sprintf('ngaus [%s] (not [%s])',num2str(ngaus),num2str(expngaus));
   end
 

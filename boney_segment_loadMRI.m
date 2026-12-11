@@ -72,11 +72,8 @@ function [Vo, Yo, Yc, Ya, Ymsk, Ym, Affine, YaROIname, YaROIid, RES, BB] = ...
     % probability, also for the 7 classes of the BlaiottaTPM)
     Pc = cell(1,max(cls)); Yc = cell(1,max(cls)+1); Yc{end} = ones(Vo.dim,'single');
     for ci = cls
-      if seg8t.isCTseg % CTseg
-        Pc{ci}  = fullfile(P.orgpp,sprintf('c%02d%s%s',ci,P.ppff(4:end),P.ee));
-      else
-        Pc{ci}  = P.cls{ci}; %fullfile(P.orgpp,sprintf('c%d%s%s',ci,P.orgff,P.ee));
-      end
+      % (SPM c%d*, CAT p%d*, or CTseg c%02d*_CTseg, see boney_segment_filenames)
+      Pc{ci}  = P.cls{ci};
       Vc(ci)  = spm_vol(Pc{ci}); %#ok<AGROW>
       Yc{ci}  = single(spm_read_vols(Vc(ci)));
       Yc{end} = Yc{end} - Yc{ci};

@@ -10,8 +10,9 @@ function [Pout,out] = boney_segment(job)
 %    .ctpm     .. TPM: 0-automatic (default), 1-SPM TPM, 2-children TPM,
 %                 3-BlaiottaTPM, 4-optimized TPM7blr (if available)
 %    .pmethod  .. preprocessing method: 1-SPM-boney (SPM12 with boney
-%                 affine start and TPM selection), 2-CAT12, [3-CTseg,]
-%                 4-SPM (original SPM12), 5-SPM-CAT (cat_spm_preproc_run)
+%                 affine start and TPM selection), 2-CAT12, 3-CTseg (CT
+%                 images, requires the CTseg toolbox), 4-SPM (original 
+%                 SPM12), 5-CAT-SPM (cat_spm_preproc_run)
 %    .bmethod  .. method used for evaluation (default=2):
 %                  0 - SPM seg8t mat values evaluation (fast)
 %                  1 - volume-based 
@@ -107,7 +108,7 @@ function [Pout,out] = boney_segment(job)
   %  (the defaults should be equal to those of the GUI in tbx_cfg_boney)
   def.files             = {};       % SPM m-files
   def.opts.verb         = 1;        % display progress (0 - be silent, 1 - one line per subject, 2 - details)
-  def.opts.pmethod      = 1;        % preprocessing method: 1-SPM-boney, 2-CAT12, [3-CTseg,] 4-SPM, 5-SPM-CAT
+  def.opts.pmethod      = 1;        % preprocessing method: 1-SPM-boney, 2-CAT12, 3-CTseg, 4-SPM, 5-CAT-SPM
   def.opts.bmethod      = 2;        % method: 0 - SPM seg8t eval only, 1 - volume-based, 2 - surface based
   def.opts.ctpm         = 0;        % TPM selector: 0 - automatic selection, 1 - default SPM TPM for adults,
                                     %               2 - children TPM, 3 - BlaiottaTPM, 4 - TPM7blr (if available)
@@ -146,22 +147,18 @@ function [Pout,out] = boney_segment(job)
   def.opts.spm.warpreg  = [0 0.001 0.5 0.05 0.2]; % warping regularisation
   def.opts.spm.affreg   = 'subj';   % affine regularisation
   def.opts.spm.fwhm     = 0;        % smoothness
-  def.opts.spm.catseg   = struct('engine','spm','sanlm',0,'varreg',struct('mode','','par',1), ...
-                                    'redgaus',NaN,'newtol',1,'tol',1e-4);
+  def.opts.spm.catseg   = struct('engine','spm','sanlm',0,'newtol',1,'tol',1e-4);
                                     % test option (2026-11-04): .engine 'spm' (spm_preproc8) or 'cat' (estimation
-                                    %  by cat_spm_preproc8 with .sanlm (denoised estimation), .varreg (variance
-                                    %  limits), .redgaus (reduction of the Gaussians) and the stop criteria
+                                    %  by cat_spm_preproc8 with .sanlm (denoised estimation) and the stop criteria
                                     %  .newtol/.tol); a struct as default, as cat_io_checkinopt drops fields
                                     %  with an empty default
   def.opts.spm.affstart = 'com';    % start of the affine registration: 'com' - head centre of mass (as CAT) and
                                     %  'mni' pre-registration of the exp-scaled image,
                                     %  'spm' - SPM default (centre of the field of view or header origin)
                                     %  (only SPM-boney, pmethod 1)
-  def.opts.spm.refined  = 2;        % processing level of SPM-CAT (pmethod 5, see cat_spm_preproc_run):
-                                    %  0 - original SPM, 1 - CAT, 2 - refined CAT
-  def.opts.spm.denoise  = 0;        % SANLM denoising of the input of SPM-CAT (pmethod 5, see cat_spm_preproc_run)
-  def.opts.spm.redgaus  = 1;        % reduction of the Gaussians of SPM-CAT refined 2 (1 - default, NaN - off; test option)
-  def.opts.spm.warpx    = struct(); % further cat_spm_preproc_run warp settings of SPM-CAT (test option, e.g. struct('bgprior',0))
+  def.opts.spm.CAT      = 2;        % processing level of CAT-SPM (pmethod 5, see cat_spm_preproc_run):
+                                    %  0 - original SPM, 1 - CAT legacy, 2 - CAT-SPM
+  def.opts.spm.warpx    = struct(); % further cat_spm_preproc_run warp settings of CAT-SPM (test option, e.g. struct('noise',0.03))
   def.output.report     = 3;        % write report
   def.output.resdir     = 'BIDS';   % result directory
   def.output.writevol   = 0;        % write volume output
@@ -206,6 +203,31 @@ function [Pout,out] = boney_segment(job)
   if ~job.opts.rerun
     for i = 1:numel(P)
       rproc(i) = pp.force(i) || boney_isolder(out(i).P.xml, {out(i).P.org, out(i).P.seg8}); 
+    end
+  end
+
+
+  % == CTseg ==
+  %  Check the CTseg toolbox before the (parallel) processing (RD20261211).
+  %  spm_CTseg downloads its atlas on first use, what should not be done by
+  %  parallel processes at the same time, i.e., the first image is
+  %  processed here before the other images are processed in parallel.
+  if job.opts.pmethod == 3 && job.opts.fmethod && any(pproc & rproc) && ~isfield(job,'process_index')
+    [ctok,ctmsg] = boney_segment_preprocessing('ctseg');
+    if ~ctok
+      cat_get_defaults('extopts.expertgui',oldexpert)
+      error('boney:segment:CTseg',ctmsg);
+    end
+    if ~isempty(ctmsg) && job.opts.nproc > 0 && sum(rproc) > 1
+      fi = find(pproc & rproc,1);
+      if job.opts.verb, fprintf('  %s Process the first image without parallelization.\n',ctmsg); end
+      job1                 = job;
+      job1.files           = P(fi);
+      job1.opts.nproc      = 0;
+      job1.output.writeCSV = 0;
+      boney_segment(job1);
+      cat_get_defaults('extopts.expertgui',2)
+      rproc(fi) = false;
     end
   end
 
@@ -293,10 +315,9 @@ function [Pout,out] = boney_segment(job)
     if rproc(i)
      try
       % temporarily uncompress segments that only exist as .nii.gz
-      % (removed after processing, the .nii.gz are kept)
-      if ~out(i).CTseg
-        Ptmp = boney_segment_gzip('gunzip',[{out(i).P.bc}, out(i).P.cls]);
-      end
+      % (removed after processing, the .nii.gz are kept; in case of CTseg
+      % the bc image is the original CT)
+      Ptmp = boney_segment_gzip('gunzip',[{out(i).P.bc}, out(i).P.cls]);
 
       % == GET SPM DATA ==
       %  - get and evaluate the original SPM preprocessing structure (seg8t)
@@ -312,10 +333,12 @@ function [Pout,out] = boney_segment(job)
 
       % subject specific settings
       jobi = job;
-      if out(i).CTseg || tis.weighting<0
+      if out(i).CTseg && isfield(seg8t,'AffineCTseg') && seg8t.AffineCTseg
+        jobi.opts.affreg = 0;  % use the affine registration of CTseg (RD20261211)
+      elseif out(i).CTseg || tis.weighting<0
         jobi.opts.affreg = -1; % CT data require a new affine registration
       end
-      if seg8t.ntpm == 7 % BlaiottaTPM refinement requires the SPM TPM bone class as second mask
+      if seg8t.ntpm >= 7 % BlaiottaTPM refinement requires the SPM TPM bone class as second mask
         jobi.opts.Pmask{2} = fullfile(spm('dir'),'tpm','TPM.nii,4');
       end
 
@@ -348,6 +371,13 @@ function [Pout,out] = boney_segment(job)
           Yc{5} = max(0, 1 - (Yc{1}+Yc{2}+Yc{3}+Yc{4}+Yc{6}) );
           Yc(7) = [];
           % the Gaussians (seg8t.lkp) were already mapped in boney_segment_get_segmat
+        elseif seg8t.ntpm == 11 % 11 classes (mid-high-low,  BC+BM, VT+BG) 
+          Yc{1} = Yc{1} + Yc{10};
+          Yc{3} = Yc{3} + Yc{9};
+          Yc{4} = Yc{7} + Yc{6}; % bone marrow
+          Yc{5} = Yc{4}+Yc{5}+Yc{8};
+          Yc{6} = Yc{11};
+          Yc(7:11) = [];
         end
 
         % == original measure from our prototype concept ==

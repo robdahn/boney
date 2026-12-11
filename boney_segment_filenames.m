@@ -209,8 +209,11 @@ function [out,fmethod,pmethod,P] = boney_segment_filenames(P,job)
       % selection by processed file
       out(pi).CTseg    = contains(ff,'_CTseg');
       if out(pi).CTseg
-        if strcmp(ff(1:2),'c0'), ffs = 18; else, ffs = 4; end 
-        ffe = numel(ff) - 6;
+        % RD20261211: CTseg names, i.e., c0[1-6]_<name>_CTseg of boney
+        % (pmethod 3) or c0[1-6]_<p>_<n>_temp_<name>_CTseg of spm_CTseg
+        % (Multi-Brain population/subject numbers and header correction)
+        ffs = numel(regexp(ff,'^(c0\d_|ss_)(\d+_\d{5}_)?(temp_)?','match','once')) + 1;
+        ffe = numel(ff) - 6 * endsWith(ff,'_CTseg');
       else
         ffs = numel(prefix{pi}) + 1; 
         ffe = numel(ff);
@@ -227,11 +230,18 @@ function [out,fmethod,pmethod,P] = boney_segment_filenames(P,job)
         out(pi).P.org  = [out(pi).P.org '.gz']; 
       end
       if out(pi).CTseg
-        out(pi).P.bc   = out(pi).P.org;
-        out(pi).P.seg8 = fullfile(pp,sprintf('mb_fit_CTseg.mat'));
-        for ci = 1:5
-          out(pi).P.cls{ci} = fullfile( pp , sprintf('%s%d%s%s','c0',ci,ff(4:end),ee) ); 
+        % the original CT is the image (uncompressed name, see boney_segment_gzip)
+        out(pi).P.bc   = fullfile(pp,[out(pi).P.orgff ee]);
+        % Multi-Brain fit of boney (<name>_CTseg.mat) or of spm_CTseg
+        % (mb_fit_CTseg.mat, only one per directory)
+        out(pi).P.seg8 = fullfile(pp,sprintf('%s_CTseg.mat',out(pi).P.orgff));
+        if ~exist(out(pi).P.seg8,'file')
+          out(pi).P.seg8 = fullfile(pp,'mb_fit_CTseg.mat');
         end
+        for ci = 1:5
+          out(pi).P.cls{ci} = fullfile( pp , sprintf('%s%d%s%s','c0',ci,ff(4:end),ee) );
+        end
+        out(pi).P.clsbg  = fullfile( pp , sprintf('%s%d%s%s','c0',6,ff(4:end),ee) ); % background
       else % SPM12 case
         out(pi).P.bc   = fullfile(pp,['m' out(pi).P.orgff ee]); 
         out(pi).P.seg8 = fullfile(pp,sprintf('%s_seg8.mat',out(pi).P.orgff));
@@ -248,7 +258,19 @@ function [out,fmethod,pmethod,P] = boney_segment_filenames(P,job)
       out(pi).P.orgff  = ff;
       out(pi).P.ee     = ee; 
       out(pi).P.ppff   = ['m' ff];
-      if job.opts.pmethod ~= 2 % SPM methods (1, 4, 5)
+      if job.opts.pmethod == 3
+        % RD20261211: CTseg (see runCTseg in boney_segment_preprocessing)
+        % with the original CT as image (uncompressed name, see
+        % boney_segment_gzip), the Multi-Brain fit and the native classes
+        out(pi).CTseg    = 1;
+        out(pi).P.ppff   = sprintf('c01_%s_CTseg',ff);
+        out(pi).P.bc     = fullfile( pp , [ff ee] );
+        out(pi).P.seg8   = fullfile( pp , sprintf('%s_CTseg.mat',ff) );
+        for ci = 1:5
+          out(pi).P.cls{ci} = fullfile( pp , sprintf('c%02d_%s_CTseg%s',ci,ff,ee) );
+        end
+        out(pi).P.clsbg  = fullfile( pp , sprintf('c%02d_%s_CTseg%s',6,ff,ee) ); % background
+      elseif job.opts.pmethod ~= 2 % SPM methods (1, 4, 5)
         ffx = 'c'; 
         out(pi).P.seg8   = fullfile(pp,sprintf('%s_seg8.mat',out(pi).P.orgff));
         out(pi).P.bc     = fullfile( pp , sprintf('%s%s%s','m',ff,ee) ); 
@@ -344,7 +366,7 @@ function ncls = numSPMclasses(Pseg8,job)
   if exist(Pseg8,'file')
     try
       s8   = load(Pseg8,'lkp');
-      ncls = 5 + (max(s8.lkp)==7);
+      ncls = max(s8.lkp) - 1;
     end
   else
     Ptpms = boney_segment_preprocessing('tpms');
@@ -355,8 +377,8 @@ function ncls = numSPMclasses(Pseg8,job)
     else
       Ptpm = '';
     end
-    if ~isempty(Ptpm) && exist(Ptpm,'file') && numel(spm_vol(Ptpm)) == 7
-      ncls = 6;
+    if ~isempty(Ptpm) && exist(Ptpm,'file') 
+      ncls = numel(spm_vol(Ptpm)) - 1; 
     end
   end
 end

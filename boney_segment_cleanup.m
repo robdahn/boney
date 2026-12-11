@@ -29,26 +29,33 @@ function Pout = boney_segment_cleanup(Pout,out,job,i,created)
   if ~isfield(created,'t0'),  created.t0  = inf;   end
   if ~isfield(job.output,'gzip'), job.output.gzip = 0; end
   isSPM = job.opts.pmethod ~= 2 && ~out(i).CTseg; % only compress SPM files
+  % RD20261211: CTseg segments (pmethod 3) also with the background class,
+  % but the image (bc) is the original CT that is never changed or removed
+  isCTseg = out(i).CTseg && job.opts.pmethod == 3;
+  Pcls    = out(i).P.cls;
+  if isCTseg && isfield(out(i).P,'clsbg'), Pcls = [Pcls(:)', {out(i).P.clsbg}]; end
 
   if job.output.writeseg == 1 || ~created.seg
     % compress new SPM segments and bias corrected image
-    if job.output.gzip && isSPM
+    if job.output.gzip && (isSPM || isCTseg)
       if created.seg
-        boney_segment_gzip('gzip',out(i).P.cls);
+        boney_segment_gzip('gzip',Pcls);
       end
-      if created.seg || created.bc
+      if (created.seg || created.bc) && isSPM
         boney_segment_gzip('gzip',out(i).P.bc);
       end
     end
     for ci = 1:numel(out(i).P.cls) % 6 classes for BlaiottaTPM
       Pout.cls{ci}{i}    = boney_segment_gzip('file',out(i).P.cls{ci});
     end
-  else 
-    % delete preprocessing segments (in case of writeseg == 2 they are 
+  else
+    % delete preprocessing segments (in case of writeseg == 2 they are
     % stored in the boneyPPmat file) also older compressed versions
-    boney_segment_gzip('delete',out(i).P.cls); % 6 classes for BlaiottaTPM
-    % delete bias corrected
-    boney_segment_gzip('delete',out(i).P.bc);
+    boney_segment_gzip('delete',Pcls); % 6 classes for BlaiottaTPM
+    % delete bias corrected (but not the original CT)
+    if ~out(i).CTseg
+      boney_segment_gzip('delete',out(i).P.bc);
+    end
     % delete SPM mat
     if exist( out(i).P.seg8 , 'file') && strcmp(out(i).P.seg8(end-3:end),'.mat')
       delete( out(i).P.seg8 );
